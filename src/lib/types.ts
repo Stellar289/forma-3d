@@ -28,6 +28,7 @@ export interface SourceRef {
   remoteId: string;
   kind: Kind;
   modelUrl?: string;
+  localGlb?: string; // file on this phone, sent as data when the model's own link needs a login
 }
 
 export interface AnimationChoice {
@@ -56,6 +57,7 @@ export interface PollResult {
   progress: number;
   error?: string;
   outputs?: Outputs;
+  stage?: string;
 }
 
 export interface Job {

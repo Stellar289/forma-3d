@@ -1,5 +1,6 @@
 // Meshy API v2. Docs: https://docs.meshy.ai/api/v2
 // Every create call returns a task; every task is read from GET /tasks/{id}.
+import * as FileSystem from 'expo-file-system';
 import { getKey, MESHY_TEST_KEY } from './keys';
 import { AnimationChoice, CreateInput, Outputs, PollResult, PreparedImage, SourceRef } from './types';
 
@@ -58,8 +59,15 @@ function modelFields(quality: 'best' | 'fast', texture: boolean, pbr: boolean) {
   };
 }
 
-function sourceFields(src: SourceRef) {
+async function sourceFields(src: SourceRef) {
   if (src.provider === 'meshy') return { input_task_id: src.remoteId };
+  // Models from your own engine are private or temporary, so send the saved file itself.
+  if (src.localGlb) {
+    try {
+      const b64 = await FileSystem.readAsStringAsync(src.localGlb, { encoding: FileSystem.EncodingType.Base64 });
+      return { model_url: 'data:application/octet-stream;base64,' + b64 };
+    } catch { /* fall back to the link */ }
+  }
   if (!src.modelUrl) throw new ApiError('This model has no downloadable file to send to Meshy.');
   return { model_url: src.modelUrl };
 }
@@ -107,7 +115,7 @@ export async function create(input: CreateInput): Promise<string> {
       return taskId(await call('/retexture', {
         method: 'POST',
         body: {
-          ...sourceFields(input.source),
+          ...(await sourceFields(input.source)),
           texture_model: 'meshy-7',
           enable_pbr: input.pbr,
           ...(input.image ? { texture_image_url: dataUri(input.image) } : { texture_prompt: (input.prompt || '').slice(0, 800) }),
@@ -118,7 +126,7 @@ export async function create(input: CreateInput): Promise<string> {
       return taskId(await call('/rigging', {
         method: 'POST',
         body: {
-          ...sourceFields(input.source),
+          ...(await sourceFields(input.source)),
           animation_type: input.rigType,
           ...(input.heightMeters ? { height_meters: input.heightMeters } : {}),
         },

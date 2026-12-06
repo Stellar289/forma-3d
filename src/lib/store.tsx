@@ -3,7 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FileSystem from 'expo-file-system';
 import { AppState } from 'react-native';
 import { createTask, getBalance, pollTask } from './api';
-import { CloudProvider, getHfToken, getKey, isOpen, OpenProvider, Provider } from './keys';
+import { CloudProvider, getForma, getHfToken, getKey, isCloud, isOpen, OpenProvider, Provider, RemoteProvider } from './keys';
 import { keep, remove } from './files';
 import { OPEN_SPACE_DEFAULTS, runEngine } from './opensource';
 import { CreateInput, Job, RigType, SourceRef } from './types';
@@ -51,7 +51,7 @@ export const useStore = () => useContext(StoreCtx);
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
 export function sourceOf(j: Job): SourceRef {
-  return { provider: j.provider, remoteId: j.remoteId, kind: j.kind, modelUrl: j.outputs?.glb || j.outputs?.fbx };
+  return { provider: j.provider, remoteId: j.remoteId, kind: j.kind, modelUrl: j.outputs?.glb || j.outputs?.fbx, localGlb: j.local?.glb };
 }
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
@@ -59,7 +59,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [settings, setSettingsState] = useState<Settings>(DEFAULT_SETTINGS);
   const [balances, setBalances] = useState<Balances>({});
-  const [connected, setConnected] = useState<Record<Provider, boolean>>({ meshy: false, tripo: false, trellis: true, sf3d: true, triposr: true });
+  const [connected, setConnected] = useState<Record<Provider, boolean>>({ meshy: false, tripo: false, forma: false, trellis: true, sf3d: true, triposr: true });
   const jobsRef = useRef<Job[]>([]);
   const settingsRef = useRef(settings);
   const busy = useRef(false);
@@ -103,8 +103,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshKeys = useCallback(async () => {
-    const [m, t] = await Promise.all([getKey('meshy'), getKey('tripo')]);
-    setConnected({ meshy: !!m, tripo: !!t, trellis: true, sf3d: true, triposr: true });
+    const [m, t, f] = await Promise.all([getKey('meshy'), getKey('tripo'), getForma()]);
+    setConnected({ meshy: !!m, tripo: !!t, forma: !!f, trellis: true, sf3d: true, triposr: true });
   }, []);
 
   const refreshBalances = useCallback(async () => {
@@ -120,7 +120,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const id = uid();
     const open = isOpen(provider);
     // Cloud providers hand back a task id right away; free engines run inside the app.
-    const remoteId = open ? 'local-' + id : await createTask(provider as CloudProvider, input);
+    const remoteId = open ? 'local-' + id : await createTask(provider as RemoteProvider, input);
     let thumb = meta.inputThumb;
     if (thumb && !thumb.startsWith('http')) {
       // Keep the reference picture; the picker's copy lives in cache and can vanish.
@@ -183,14 +183,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const fresh = jobsRef.current.find((j) => j.id === job.id);
     if (!fresh) return;
     // Save files to the phone so the model outlives the provider's download links.
-    if (!isOpen(fresh.provider) && settingsRef.current.autoSave && fresh.outputs) {
+    // Forma Engine files sit behind your token, so they are always saved to the phone.
+    if (!isOpen(fresh.provider) && (settingsRef.current.autoSave || fresh.provider === 'forma') && fresh.outputs) {
       const local: Job['local'] = {};
-      if (fresh.outputs.glb) local.glb = (await keep(fresh.outputs.glb, fresh.id + '.glb')) || undefined;
+      const f = fresh.provider === 'forma' ? await getForma() : null;
+      if (fresh.outputs.glb) local.glb = (await keep(fresh.outputs.glb, fresh.id + '.glb', f ? { Authorization: 'Bearer ' + f.token } : undefined)) || undefined;
       if (fresh.outputs.thumb) local.thumb = (await keep(fresh.outputs.thumb, fresh.id + '.png')) || undefined;
       update(fresh.id, { local });
     }
     // Character flow: rig as soon as the model exists.
-    if (fresh.autoRig && !isOpen(fresh.provider) && ['text', 'image', 'multi'].includes(fresh.kind)) {
+    if (fresh.autoRig && isCloud(fresh.provider) && ['text', 'image', 'multi'].includes(fresh.kind)) {
       update(fresh.id, { autoRig: undefined });
       try {
         await start(fresh.provider, { kind: 'rig', source: sourceOf(fresh), rigType: fresh.autoRig.rigType, heightMeters: fresh.autoRig.heightMeters }, {
@@ -214,14 +216,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         for (const j of active) {
           if (!alive) break;
           try {
-            const r = await pollTask(j.provider as CloudProvider, j.remoteId);
+            const r = await pollTask(j.provider as RemoteProvider, j.remoteId);
             if (r.status === 'success') {
-              update(j.id, { status: 'success', progress: 100, outputs: r.outputs, finishedAt: Date.now(), seen: false });
+              update(j.id, { status: 'success', progress: 100, stage: undefined, outputs: r.outputs, finishedAt: Date.now(), seen: false });
               finish(j);
             } else if (r.status === 'failed') {
-              update(j.id, { status: 'failed', progress: r.progress, error: r.error, finishedAt: Date.now() });
-            } else if (r.status !== j.status || r.progress !== j.progress) {
-              update(j.id, { status: r.status, progress: r.progress });
+              update(j.id, { status: 'failed', progress: r.progress, stage: undefined, error: r.error, finishedAt: Date.now() });
+            } else if (r.status !== j.status || r.progress !== j.progress || r.stage !== j.stage) {
+              update(j.id, { status: r.status, progress: r.progress, stage: r.stage });
             }
           } catch (e: any) {
             // Network blips are normal on mobile; a bad key is not.

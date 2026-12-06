@@ -151,7 +151,7 @@ export function Field(props: TextInputProps & { label?: string }) {
 }
 
 export function ProviderBadge({ provider, small }: { provider: Provider; small?: boolean }) {
-  const color = provider === 'meshy' ? C.meshy : provider === 'tripo' ? C.tripo : C.green;
+  const color = provider === 'meshy' ? C.meshy : provider === 'tripo' ? C.tripo : provider === 'forma' ? C.accent : C.green;
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: small ? 7 : 9, paddingVertical: small ? 3 : 4, borderRadius: R.pill, backgroundColor: 'rgba(0,0,0,0.45)', borderWidth: 1, borderColor: C.line }}>
       <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: color }} />

@@ -1,19 +1,21 @@
 import * as meshy from './meshy';
 import * as tripo from './tripo';
-import { CloudProvider, isOpen, Provider } from './keys';
+import * as forma from './forma';
+import { isOpen, Provider, RemoteProvider } from './keys';
 import { CreateInput, PollResult } from './types';
 
 export { ApiError } from './meshy';
 
-const P = { meshy, tripo };
+const P = { meshy, tripo, forma };
 
-export const createTask = (p: CloudProvider, input: CreateInput) => P[p].create(input);
-export const pollTask = (p: CloudProvider, remoteId: string): Promise<PollResult> => P[p].poll(remoteId);
-export const getBalance = (p: CloudProvider) => P[p].balance();
+export const createTask = (p: RemoteProvider, input: CreateInput) => P[p].create(input);
+export const pollTask = (p: RemoteProvider, remoteId: string): Promise<PollResult> => P[p].poll(remoteId);
+export const getBalance = (p: RemoteProvider) => P[p].balance();
 
 // Rough credit guide shown before you press Generate. Real charges come from your account.
 export function estimate(p: Provider, kind: CreateInput['kind'], quality: 'best' | 'fast', texture: boolean): string {
   if (isOpen(p)) return 'Free · runs on Hugging Face';
+  if (p === 'forma') return 'Your own GPU · about $0.05';
   if (p === 'meshy') {
     const mesh = quality === 'fast' ? 5 : 20;
     switch (kind) {

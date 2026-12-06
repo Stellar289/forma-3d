@@ -24,6 +24,11 @@ There is no Forma server. Keys are kept in the phone's secure storage and sent o
 - **Tripo**: key from developers.tripo3d.ai. API credits are separate from Tripo Studio subscription credits.
 - **Free engines**: no key. They run on public Hugging Face Spaces (free shared GPUs), so they can queue and have daily limits. An optional free Hugging Face token raises the limit. Each engine's Space is editable in Keys, so you can duplicate a Space into your own account for a private queue.
 
+## Forma Engine: your own backend
+`backend/` holds a Modal GPU service (Hunyuan3D shapes, FLUX for text, background clean-up, mesh cleanup, texture paint).
+Deploy it once, paste its address and token in **Keys → Forma Engine**, and the app uses it as another engine with no
+Meshy or Tripo account. See `backend/README.md`. It has not been run on a real GPU yet.
+
 ## Free engines: how they are called
 
 Free engines are not an API with a stable contract; they are Gradio demos. Forma reads each Space's own `/config`, finds the steps by function name, and fills every input the Space declares with its default, overriding only the image and a couple of quality settings. If a Space author renames something, **Keys → Test** says what is missing, and you can point the engine at another Space.

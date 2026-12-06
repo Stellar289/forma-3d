@@ -7,10 +7,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, F, R } from '../theme';
 import { BackWord, Glow } from '../components/Art';
 import { Card, Field, GhostButton, Segmented, ToggleRow, tap } from '../components/ui';
-import { CloudProvider, getHfToken, getKey, mask, MESHY_TEST_KEY, OPEN_PROVIDERS, OpenProvider, PROVIDER_NAME, setHfToken, setKey } from '../lib/keys';
+import { CloudProvider, getForma, getHfToken, getKey, mask, setForma, MESHY_TEST_KEY, OPEN_PROVIDERS, OpenProvider, PROVIDER_NAME, setHfToken, setKey } from '../lib/keys';
 import { connect, findDep } from '../lib/gradio';
 import { ENGINES, OPEN_SPACE_DEFAULTS } from '../lib/opensource';
 import { getBalance } from '../lib/api';
+import { check as checkForma } from '../lib/forma';
 import { useStore } from '../lib/store';
 
 const INFO: Record<CloudProvider, { name: string; color: string; url: string; where: string; hint: string }> = {
@@ -238,6 +239,82 @@ function FreeEngines() {
   );
 }
 
+function ForgeCard({ onChanged }: { onChanged: () => void }) {
+  const [saved, setSaved] = useState<{ url: string; token: string } | null>(null);
+  const [url, setUrl] = useState('');
+  const [token, setToken] = useState('');
+  const [editing, setEditing] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  useEffect(() => { getForma().then(setSaved); }, []);
+
+  const save = async () => {
+    const u = url.trim().replace(/\/+$/, '');
+    const t = token.trim();
+    if (!/^https:\/\//i.test(u)) { setMsg({ ok: false, text: 'The address must start with https:// (it is printed when you run modal deploy).' }); return; }
+    if (!t) { setMsg({ ok: false, text: 'Paste the token you set as FORMA_TOKEN on the server.' }); return; }
+    setBusy(true); setMsg(null);
+    try {
+      await checkForma(u, t);
+      await setForma(u, t);
+      setSaved({ url: u, token: t });
+      setEditing(false); setUrl(''); setToken('');
+      setMsg({ ok: true, text: 'Connected. Forma Engine is ready.' });
+      onChanged();
+    } catch (e: any) {
+      setMsg({ ok: false, text: String(e?.message || e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async () => {
+    await setForma(null, null);
+    setSaved(null); setMsg(null); onChanged();
+  };
+
+  return (
+    <View style={{ borderRadius: R.xl, overflow: 'hidden', borderWidth: 1, borderColor: C.line2 }}>
+      <LinearGradient colors={['#2A1A12', '#14161A']} style={{ padding: 18 }}>
+        <Glow color={C.accent} size={260} opacity={0.2} style={{ top: -120, right: -100 }} />
+        <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 12 }}>
+          <View style={{ width: 40, height: 40, borderRadius: 13, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
+            <Feather name="server" size={19} color="#fff" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: C.text, fontFamily: F.display, fontSize: 17 }}>Forma Engine</Text>
+            <Text style={{ color: saved ? C.green : C.sub, fontFamily: F.medium, fontSize: 12.5, marginTop: 2 }}>{saved ? 'Connected to your server' : 'Your own 3D generator on your own GPU'}</Text>
+          </View>
+        </View>
+        <Text style={{ color: C.mute, fontFamily: F.regular, fontSize: 12.5, lineHeight: 18, marginBottom: 14 }}>
+          Runs open-source Hunyuan3D on a GPU in your own Modal account, with Forma's picture clean-up, mesh cleanup and texture painting. Pay-per-second (about 5 cents a model), no subscription, nothing shared with Meshy or Tripo. Setup steps are in the repo: backend/README.md.
+        </Text>
+        {saved && !editing ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', backgroundColor: 'rgba(0,0,0,0.3)', borderRadius: R.md, paddingHorizontal: 14, paddingVertical: 12 }}>
+            <Feather name="link" size={14} color={C.mute} />
+            <Text numberOfLines={1} style={{ flex: 1, color: C.sub, fontFamily: F.medium, fontSize: 13, marginLeft: 8 }}>{saved.url.replace(/^https:\/\//, '')}</Text>
+            <Pressable onPress={() => setEditing(true)} hitSlop={8}><Text style={{ color: C.accent, fontFamily: F.semi, fontSize: 13, marginRight: 14 }}>Change</Text></Pressable>
+            <Pressable onPress={remove} hitSlop={8}><Feather name="trash-2" size={16} color={C.mute} /></Pressable>
+          </View>
+        ) : (
+          <View style={{ gap: 8 }}>
+            <Field label="Server address" value={url} onChangeText={setUrl} placeholder="https://yourname--forma-engine-api.modal.run" autoCapitalize="none" autoCorrect={false} keyboardType="url" />
+            <Field label="Token" value={token} onChangeText={setToken} placeholder="the FORMA_TOKEN you chose" autoCapitalize="none" autoCorrect={false} secureTextEntry />
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <Pressable onPress={save} disabled={busy || !url.trim() || !token.trim()} style={{ flex: 1, borderRadius: R.pill, backgroundColor: C.accent, paddingVertical: 12, alignItems: 'center', opacity: !busy && url.trim() && token.trim() ? 1 : 0.5 }}>
+                {busy ? <ActivityIndicator color="#fff" /> : <Text style={{ color: '#fff', fontFamily: F.semi, fontSize: 14 }}>Test and save</Text>}
+              </Pressable>
+              {editing && <GhostButton label="Cancel" onPress={() => { setEditing(false); setUrl(''); setToken(''); setMsg(null); }} />}
+            </View>
+          </View>
+        )}
+        {msg && <Text style={{ color: msg.ok ? C.green : C.danger, fontFamily: F.regular, fontSize: 12.5, lineHeight: 18, marginTop: 10 }}>{msg.text}</Text>}
+      </LinearGradient>
+    </View>
+  );
+}
+
 export default function Keys() {
   const insets = useSafeAreaInsets();
   const { settings, setSettings, refreshKeys, refreshBalances } = useStore();
@@ -249,16 +326,17 @@ export default function Keys() {
         <View style={{ height: 96, justifyContent: 'flex-end' }}>
           <BackWord word="keys." size={100} style={{ top: -6, left: -6, right: 0 }} />
           <Text style={{ color: C.text, fontFamily: F.displayHeavy, fontSize: 28 }}>Your keys</Text>
-          <Text style={{ color: C.sub, fontFamily: F.regular, fontSize: 13.5, marginTop: 2 }}>Bring your own Meshy or Tripo account, or use the free engines.</Text>
+          <Text style={{ color: C.sub, fontFamily: F.regular, fontSize: 13.5, marginTop: 2 }}>Your own engine, your Meshy or Tripo account, or the free engines.</Text>
         </View>
 
         <Card style={{ flexDirection: 'row', gap: 12, alignItems: 'flex-start' }}>
           <Feather name="shield" size={18} color={C.green} style={{ marginTop: 2 }} />
           <Text style={{ flex: 1, color: C.sub, fontFamily: F.regular, fontSize: 13, lineHeight: 19 }}>
-            Keys are stored in your phone's secure storage and only sent to Meshy or Tripo. There's no Forma server in the middle, so every model is billed straight to your own credits.
+            Keys and tokens are stored in your phone's secure storage and only sent to the service they belong to: Meshy, Tripo, or your own Forma Engine server. There's no Forma company server in the middle.
           </Text>
         </Card>
 
+        <ForgeCard onChanged={changed} />
         <KeyCard p="meshy" onChanged={changed} />
         <KeyCard p="tripo" onChanged={changed} />
         <FreeEngines />

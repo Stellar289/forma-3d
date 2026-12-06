@@ -10,7 +10,7 @@ import { Card, Field, GlowButton, IconBtn, Segmented, Tag, ToggleRow, tap } from
 import ImageSlot from '../components/ImageSlot';
 import { bestThumb, sourceOf, useStore } from '../lib/store';
 import { estimate } from '../lib/api';
-import { isOpen, Provider, PROVIDER_NAME } from '../lib/keys';
+import { isCloud, isOpen, Provider, PROVIDER_NAME } from '../lib/keys';
 import { ENGINES, supportsKind } from '../lib/opensource';
 import { CreateInput, Job, KIND_LABEL, PreparedImage, Quality, RigType, View as ViewName } from '../lib/types';
 
@@ -24,10 +24,10 @@ const MODES: { id: Mode; label: string; icon: keyof typeof Feather.glyphMap; wor
   { id: 'rig', label: 'Rig', icon: 'git-merge', word: 'move.', title: 'Auto-rig', sub: 'Add a skeleton so the model can be animated.' },
 ];
 
-const ALL_PROVIDERS: Provider[] = ['meshy', 'tripo', 'trellis', 'sf3d', 'triposr'];
+const ALL_PROVIDERS: Provider[] = ['forma', 'meshy', 'tripo', 'trellis', 'sf3d', 'triposr'];
 const MODE_KIND: Record<Mode, CreateInput['kind']> = { text: 'text', image: 'image', character: 'multi', texture: 'texture', rig: 'rig' };
-const supports = (p: Provider, m: Mode) => !isOpen(p) || supportsKind(p, MODE_KIND[m]);
-const DOT: Record<Provider, string> = { meshy: C.meshy, tripo: C.tripo, trellis: C.green, sf3d: C.green, triposr: C.green };
+const supports = (p: Provider, m: Mode) => (isOpen(p) ? supportsKind(p, MODE_KIND[m]) : p === 'forma' ? ['text', 'image', 'multi'].includes(MODE_KIND[m]) : true);
+const DOT: Record<Provider, string> = { forma: C.accent, meshy: C.meshy, tripo: C.tripo, trellis: C.green, sf3d: C.green, triposr: C.green };
 
 const IDEAS = ['stylized treasure chest with gold trim', 'low-poly fox, game asset', 'sci-fi helmet, worn metal', 'cute mushroom house', 'medieval sword with runes'];
 
@@ -38,10 +38,10 @@ export default function Create() {
   const { width } = useWindowDimensions();
   const { jobs, settings, connected, balances, start, refreshBalances } = useStore();
 
-  const hasCloud = connected.meshy || connected.tripo;
+  const hasCloud = connected.meshy || connected.tripo || connected.forma;
   const [mode, setMode] = useState<Mode>((route.params?.mode as Mode) || (hasCloud ? 'text' : 'image'));
   // With no API keys yet, start on a free engine so the app works right away.
-  const firstConnected: Provider = connected[settings.defaultProvider] ? settings.defaultProvider : connected.meshy ? 'meshy' : connected.tripo ? 'tripo' : 'trellis';
+  const firstConnected: Provider = connected.forma ? 'forma' : connected[settings.defaultProvider] ? settings.defaultProvider : connected.meshy ? 'meshy' : connected.tripo ? 'tripo' : 'trellis';
   const [provider, setProvider] = useState<Provider>(firstConnected);
   const [prompt, setPrompt] = useState('');
   const [texturePrompt, setTexturePrompt] = useState('');
@@ -60,7 +60,7 @@ export default function Create() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => { refreshBalances(); }, []);
-  useEffect(() => { setProvider(firstConnected); }, [connected.meshy, connected.tripo]);
+  useEffect(() => { setProvider(firstConnected); }, [connected.meshy, connected.tripo, connected.forma]);
 
   const meta = MODES.find((m) => m.id === mode)!;
   const sources = useMemo(() => jobs.filter((j) => j.status === 'success' && (j.outputs?.glb || j.outputs?.fbx) && j.kind !== 'animate' && (mode !== 'rig' || j.kind !== 'rig')), [jobs, mode]);
@@ -71,13 +71,13 @@ export default function Create() {
   const est = estimate(provider, kind, quality, texture);
 
   const validate = (): string | null => {
-    if (!connected[provider]) return `Add your ${PROVIDER_NAME[provider]} key in Keys first.`;
+    if (!connected[provider]) return provider === 'forma' ? 'Set up your Forma Engine in Keys first.' : `Add your ${PROVIDER_NAME[provider]} key in Keys first.`;
     if (!supports(provider, mode)) return `${PROVIDER_NAME[provider]} can't do ${meta.label.toLowerCase()} models. Pick another engine.`;
     if (mode === 'text' && prompt.trim().length < 3) return 'Write a short description first.';
     if (mode === 'image' && !image) return 'Add a picture first.';
     if (mode === 'character') {
       if (!views.front) return 'The front view is required.';
-      if (!isOpen(provider) && Object.values(views).filter(Boolean).length < 2) return 'Add at least one more view (back, left or right).';
+      if (isCloud(provider) && Object.values(views).filter(Boolean).length < 2) return 'Add at least one more view (back, left or right).';
     }
     if ((mode === 'texture' || mode === 'rig') && !source) return 'Pick a model first.';
     if (mode === 'texture' && !styleImage && texturePrompt.trim().length < 3) return 'Describe the new look or add a style picture.';
@@ -104,7 +104,7 @@ export default function Create() {
         job = await start(provider, input, { name: nm || 'Photo model', inputThumb: image!.uri });
       } else if (mode === 'character') {
         input = { kind: 'multi', views, opts };
-        job = await start(provider, input, { name: nm || 'Character', inputThumb: views.front!.uri, autoRig: autoRig && !isOpen(provider) ? { rigType, heightMeters } : undefined });
+        job = await start(provider, input, { name: nm || 'Character', inputThumb: views.front!.uri, autoRig: autoRig && isCloud(provider) ? { rigType, heightMeters } : undefined });
       } else if (mode === 'texture') {
         input = { kind: 'texture', source: sourceOf(source!), prompt: texturePrompt.trim(), image: styleImage, pbr };
         job = await start(provider, input, { name: nm || source!.name, parent: source, prompt: texturePrompt.trim() || undefined });
@@ -166,7 +166,9 @@ export default function Create() {
                     <Pressable key={p} onPress={() => { tap(); setProvider(p); }} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingVertical: 10, borderRadius: R.pill, backgroundColor: on ? C.card2 : C.card, borderWidth: 1, borderColor: on ? C.accent : C.line, opacity: ok ? 1 : 0.45 }}>
                       <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: DOT[p] }} />
                       <Text style={{ color: C.text, fontFamily: F.semi, fontSize: 13.5 }}>{PROVIDER_NAME[p]}</Text>
-                      {isOpen(p)
+                      {p === 'forma'
+                        ? <Text style={{ color: C.accent, fontFamily: F.bold, fontSize: 10, letterSpacing: 0.8 }}>{connected.forma ? 'YOURS' : 'set up'}</Text>
+                        : isOpen(p)
                         ? <Text style={{ color: C.green, fontFamily: F.bold, fontSize: 10, letterSpacing: 0.8 }}>FREE</Text>
                         : <Text style={{ color: C.mute, fontFamily: F.medium, fontSize: 11.5 }}>{connected[p] ? (balances[p] != null ? `${Math.round(balances[p] as number)} cr` : '') : 'no key'}</Text>}
                     </Pressable>
@@ -178,13 +180,18 @@ export default function Create() {
                   {ENGINES[provider].blurb} Runs free on Hugging Face's shared GPUs, so it can queue at busy times. Only the app needs to stay open while it builds.
                 </Text>
               )}
+              {provider === 'forma' && (
+                <Text style={{ color: C.mute, fontFamily: F.regular, fontSize: 12.5, lineHeight: 18, marginTop: 10 }}>
+                  Your own engine on your own GPU: Hunyuan3D shapes with background clean-up, mesh cleanup and texture painting. Text, photos and multi-view. For rigging or retexturing, send the result to Meshy or Tripo afterwards.
+                </Text>
+              )}
               {!supports(provider, mode) && (
                 <Pressable onPress={() => { tap(); setProvider(connected.meshy ? 'meshy' : connected.tripo ? 'tripo' : 'meshy'); }} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10, paddingHorizontal: 4 }}>
                   <Feather name="alert-circle" size={14} color={C.accent} />
-                  <Text style={{ flex: 1, color: C.accent, fontFamily: F.medium, fontSize: 13 }}>{PROVIDER_NAME[provider]} only does image-based models. Tap to use {connected.tripo && !connected.meshy ? 'Tripo' : 'Meshy'} instead.</Text>
+                  <Text style={{ flex: 1, color: C.accent, fontFamily: F.medium, fontSize: 13 }}>{PROVIDER_NAME[provider]} can't do {meta.title.toLowerCase()}. Tap to use {connected.tripo && !connected.meshy ? 'Tripo' : 'Meshy'} instead.</Text>
                 </Pressable>
               )}
-              {connected[provider] && !isOpen(provider) && balances[provider] === 0 && (
+              {connected[provider] && isCloud(provider) && balances[provider] === 0 && (
                 <View style={{ flexDirection: 'row', gap: 8, marginTop: 10, paddingHorizontal: 4 }}>
                   <Feather name="alert-circle" size={14} color={C.accent} style={{ marginTop: 2 }} />
                   <Text style={{ flex: 1, color: C.accent, fontFamily: F.medium, fontSize: 13, lineHeight: 18 }}>{PROVIDER_NAME[provider]} shows 0 API credits, so it will refuse jobs. {provider === 'tripo' ? 'Tripo API credits are separate from Studio credits.' : ''} Try a free engine below for image to 3D.</Text>
@@ -193,7 +200,7 @@ export default function Create() {
               {!connected[provider] && (
                 <Pressable onPress={() => nav.navigate('Tabs', { screen: 'Keys' })} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10, paddingHorizontal: 4 }}>
                   <Feather name="alert-circle" size={14} color={C.accent} />
-                  <Text style={{ color: C.accent, fontFamily: F.medium, fontSize: 13 }}>Add your {PROVIDER_NAME[provider]} key to use it</Text>
+                  <Text style={{ color: C.accent, fontFamily: F.medium, fontSize: 13 }}>{provider === 'forma' ? 'Set up your Forma Engine to use it' : `Add your ${PROVIDER_NAME[provider]} key to use it`}</Text>
                 </Pressable>
               )}
             </View>
@@ -275,7 +282,7 @@ export default function Create() {
               </View>
             )}
 
-            {!isOpen(provider) && (mode === 'rig' || (mode === 'character' && autoRig)) && (
+            {isCloud(provider) && (mode === 'rig' || (mode === 'character' && autoRig)) && (
               <Card style={{ gap: 12 }}>
                 <Text style={{ color: C.text, fontFamily: F.semi, fontSize: 15 }}>Skeleton</Text>
                 <Segmented<RigType> value={rigType} onChange={setRigType} options={[{ value: 'biped', label: 'Humanoid' }, { value: 'quadruped', label: 'Four legs' }]} />
@@ -285,14 +292,15 @@ export default function Create() {
             )}
 
             {/* Generation options */}
-            {isGen && isOpen(provider) && supports(provider, mode) && (
+            {isGen && (isOpen(provider) || provider === 'forma') && supports(provider, mode) && (
               <Card style={{ paddingVertical: 10 }}>
                 <Text style={{ color: C.text, fontFamily: F.semi, fontSize: 15, marginBottom: 10 }}>Quality</Text>
                 <Segmented<Quality> value={quality} onChange={setQuality} options={[{ value: 'best', label: 'Best detail' }, { value: 'fast', label: 'Fast draft' }]} />
+                {provider === 'forma' && <ToggleRow title="Paint textures" sub="Adds color to the shape. Takes a little longer." value={texture} onChange={setTexture} />}
               </Card>
             )}
 
-            {isGen && !isOpen(provider) && (
+            {isGen && isCloud(provider) && (
               <Card style={{ paddingVertical: 8 }}>
                 <View style={{ paddingVertical: 10 }}>
                   <Text style={{ color: C.text, fontFamily: F.semi, fontSize: 15, marginBottom: 10 }}>Quality</Text>
