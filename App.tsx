@@ -22,7 +22,7 @@ const Tabs = createBottomTabNavigator();
 
 function TabsScreen() {
   return (
-    <Tabs.Navigator screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: C.bg } }} tabBar={(p) => <TabBar {...p} />}>
+    <Tabs.Navigator id={undefined} screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: C.bg } }} tabBar={(p) => <TabBar {...p} />}>
       <Tabs.Screen name="Home" component={Home} />
       <Tabs.Screen name="Library" component={Library} />
       <Tabs.Screen name="Keys" component={Keys} />
@@ -43,7 +43,7 @@ export default function App() {
       <StoreProvider>
         <NavigationContainer theme={theme}>
           <StatusBar style="light" />
-          <Stack.Navigator screenOptions={{ headerShown: false, contentStyle: { backgroundColor: C.bg }, animation: 'fade_from_bottom' }}>
+          <Stack.Navigator id={undefined} screenOptions={{ headerShown: false, contentStyle: { backgroundColor: C.bg }, animation: 'fade_from_bottom' }}>
             <Stack.Screen name="Tabs" component={TabsScreen} />
             <Stack.Screen name="Create" component={Create} />
             <Stack.Screen name="Model" component={ModelScreen} options={{ animation: 'fade' }} />
