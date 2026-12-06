@@ -1,0 +1,42 @@
+{
+  "expo": {
+    "name": "Forma",
+    "slug": "forma-3d",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "icon": "./assets/icon.png",
+    "backgroundColor": "#0C0C10",
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0C0C10"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.stellar289.forma",
+      "infoPlist": {
+        "NSPhotoLibraryUsageDescription": "Forma uses your photos as references to build 3D models.",
+        "NSCameraUsageDescription": "Forma can take a photo to turn it into a 3D model."
+      }
+    },
+    "android": {
+      "package": "com.stellar289.forma",
+      "versionCode": 1,
+      "backgroundColor": "#0C0C10",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-foreground.png",
+        "backgroundColor": "#0C0C10"
+      },
+      "permissions": ["android.permission.CAMERA"]
+    },
+    "plugins": [
+      ["expo-image-picker", {
+        "photosPermission": "Forma uses your photos as references to build 3D models.",
+        "cameraPermission": "Forma can take a photo to turn it into a 3D model."
+      }],
+      "expo-secure-store"
+    ],
+    "newArchEnabled": false
+  }
+}
