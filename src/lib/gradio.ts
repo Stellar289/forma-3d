@@ -33,21 +33,49 @@ function headers(token?: string | null, extra: Record<string, string> = {}) {
   return { ...(token ? { Authorization: 'Bearer ' + token } : {}), ...extra };
 }
 
-export async function connect(spaceId: string, token?: string | null): Promise<Space> {
-  const host = hostOf(spaceId);
-  let res: Response;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// Where a Space is in its life: RUNNING, SLEEPING, PAUSED, RUNTIME_ERROR, CONFIG_ERROR, ... or null if unknown.
+export async function spaceStage(id: string, token?: string | null): Promise<string | null> {
+  if (/^https?:\/\//i.test(id)) return null;
   try {
-    res = await fetch(host + '/config', { headers: headers(token) });
+    const r = await fetch('https://huggingface.co/api/spaces/' + id, { headers: headers(token) });
+    if (r.status === 404) return 'MISSING';
+    if (!r.ok) return null;
+    const j = await r.json();
+    return j?.runtime?.stage || null;
   } catch {
-    throw new GradioError('Could not reach the Space. Check your connection.');
+    return null;
   }
-  if (res.status === 404 || res.status === 503 || res.status === 502) {
-    throw new GradioError('This Space is asleep or offline right now. Opening its page on huggingface.co wakes it up; try again in a minute or two.');
+}
+
+// Sleeping Spaces wake up when visited, which takes one to three minutes. Keep knocking until they answer.
+export async function connect(spaceId: string, token?: string | null, onWait?: (seconds: number) => void, maxWaitMs = 25000): Promise<Space> {
+  const host = hostOf(spaceId);
+  const started = Date.now();
+  let cfg: any = null;
+  for (;;) {
+    let res: Response;
+    try {
+      res = await fetch(host + '/config', { headers: headers(token) });
+    } catch {
+      throw new GradioError('Could not reach the Space. Check your connection.');
+    }
+    if (res.ok) {
+      try {
+        const j = await res.json();
+        if (j && (j.dependencies || j.components)) { cfg = j; break; }
+      } catch { /* the "waking up" page is HTML, not JSON: keep waiting */ }
+    } else if (res.status === 401 || res.status === 403) {
+      throw new GradioError('This Space is private. Add a Hugging Face token in Keys.');
+    } else if (![404, 500, 502, 503].includes(res.status)) {
+      throw new GradioError('The Space answered with an error (' + res.status + ').');
+    }
+    const waited = Date.now() - started;
+    if (waited > maxWaitMs) throw new GradioError('The Space did not wake up in time.');
+    onWait?.(Math.round(waited / 1000));
+    await sleep(5000);
   }
-  if (res.status === 401 || res.status === 403) throw new GradioError('This Space is private. Add a Hugging Face token in Keys.');
-  if (!res.ok) throw new GradioError('The Space answered with an error (' + res.status + ').');
-  let cfg: any;
-  try { cfg = await res.json(); } catch { throw new GradioError('The Space is still starting up. Try again in a minute.'); }
   const comps = new Map<number, Comp>();
   for (const c of cfg.components || []) comps.set(c.id, { id: c.id, type: c.type, props: c.props || {} });
   const deps: Dep[] = (cfg.dependencies || []).map((d: any, i: number) => ({

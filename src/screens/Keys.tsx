@@ -47,6 +47,8 @@ function KeyCard({ p, onChanged }: { p: CloudProvider; onChanged: () => void }) 
   const save = async (value: string) => {
     const v = value.trim();
     if (!v) return;
+    if (p === 'meshy' && v !== MESHY_TEST_KEY && !v.startsWith('msy_')) { setErr('Meshy keys start with msy_. Did you paste your Tripo key here?'); return; }
+    if (p === 'tripo' && v.startsWith('msy_')) { setErr('That is a Meshy key (starts with msy_). Paste your Tripo key here.'); return; }
     setChecking(true);
     setErr(null);
     const before = saved;
@@ -121,6 +123,7 @@ function KeyCard({ p, onChanged }: { p: CloudProvider; onChanged: () => void }) 
           </View>
         )}
         {err && <Text style={{ color: C.danger, fontFamily: F.regular, fontSize: 12.5, marginBottom: 10 }}>{err}</Text>}
+        {saved && bal === 0 && <Text style={{ color: C.accent, fontFamily: F.regular, fontSize: 12.5, marginBottom: 10, lineHeight: 18 }}>This key works, but its API balance is 0, so jobs will be refused. {p === 'tripo' ? 'Tripo API credits are separate from the credits in the Tripo Studio website; top them up on the Tripo developer platform.' : 'Top up credits on your Meshy account.'}</Text>}
 
         <Text style={{ color: C.mute, fontFamily: F.regular, fontSize: 12.5, lineHeight: 18 }}>{info.hint}</Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 12 }}>

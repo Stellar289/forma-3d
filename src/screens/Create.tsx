@@ -184,6 +184,12 @@ export default function Create() {
                   <Text style={{ flex: 1, color: C.accent, fontFamily: F.medium, fontSize: 13 }}>{PROVIDER_NAME[provider]} only does image-based models. Tap to use {connected.tripo && !connected.meshy ? 'Tripo' : 'Meshy'} instead.</Text>
                 </Pressable>
               )}
+              {connected[provider] && !isOpen(provider) && balances[provider] === 0 && (
+                <View style={{ flexDirection: 'row', gap: 8, marginTop: 10, paddingHorizontal: 4 }}>
+                  <Feather name="alert-circle" size={14} color={C.accent} style={{ marginTop: 2 }} />
+                  <Text style={{ flex: 1, color: C.accent, fontFamily: F.medium, fontSize: 13, lineHeight: 18 }}>{PROVIDER_NAME[provider]} shows 0 API credits, so it will refuse jobs. {provider === 'tripo' ? 'Tripo API credits are separate from Studio credits.' : ''} Try a free engine below for image to 3D.</Text>
+                </View>
+              )}
               {!connected[provider] && (
                 <Pressable onPress={() => nav.navigate('Tabs', { screen: 'Keys' })} style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10, paddingHorizontal: 4 }}>
                   <Feather name="alert-circle" size={14} color={C.accent} />

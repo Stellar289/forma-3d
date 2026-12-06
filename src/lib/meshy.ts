@@ -1,6 +1,6 @@
 // Meshy API v2. Docs: https://docs.meshy.ai/api/v2
 // Every create call returns a task; every task is read from GET /tasks/{id}.
-import { getKey } from './keys';
+import { getKey, MESHY_TEST_KEY } from './keys';
 import { AnimationChoice, CreateInput, Outputs, PollResult, PreparedImage, SourceRef } from './types';
 
 const BASE = 'https://api.meshy.ai/openapi/v2';
@@ -29,7 +29,10 @@ async function call(path: string, init: { method?: string; body?: any } = {}) {
   try { json = text ? JSON.parse(text) : null; } catch { /* plain text error */ }
   if (!res.ok) {
     const msg = json?.message || json?.error?.message || json?.error || text || res.statusText;
-    if (res.status === 401) throw new ApiError('Meshy rejected the key. Check it in Keys.', 401);
+    if (res.status === 401) {
+      if (key === MESHY_TEST_KEY) throw new ApiError('You are on the Meshy test-mode key, which only returns samples and cannot start real jobs here. Add a real Meshy API key in Keys (meshy.ai → Settings → API).', 401);
+      throw new ApiError('Meshy rejected the key' + (json?.message ? ' (' + String(json.message).slice(0, 120) + ')' : '') + '. Check it in Keys, and that your Meshy plan includes API access.', 401);
+    }
     if (res.status === 402) throw new ApiError('Not enough Meshy credits for this.', 402);
     if (res.status === 429) throw new ApiError('Meshy is busy or the rate limit was hit. Try again in a moment.', 429);
     throw new ApiError('Meshy: ' + String(msg).slice(0, 300), res.status);

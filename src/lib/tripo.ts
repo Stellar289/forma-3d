@@ -1,45 +1,69 @@
 // Tripo API v3. Docs: https://developers.tripo3d.ai/en/docs/introduction
 // Pictures are uploaded first (POST /files) and referenced by file_token.
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getKey } from './keys';
 import { ApiError } from './meshy';
 import { AnimationChoice, CreateInput, Outputs, PollResult, PreparedImage, SourceRef } from './types';
 
-const BASE = 'https://openapi.tripo3d.ai/v3';
+// Tripo keys belong to one region. International accounts use tripo3d.ai, others tripo3d.com.
+// We try the remembered one first and switch automatically if it answers "unauthorized".
+const BASES = ['https://openapi.tripo3d.com/v3', 'https://openapi.tripo3d.ai/v3'];
+const REGION_KEY = 'forma.tripo.base';
+let preferred: string | null = null;
 const GEN_MODEL = 'v3.1-20260211';
-const RIG_MODEL = 'v3.0-20260909';
+const RIG_VERSION = 'v2.5-20260210';
 
 function explain(status: number, json: any, text: string) {
   const code = json?.code;
-  const msg = json?.message || json?.msg || json?.error || text || 'Request failed';
-  if (status === 401 || status === 403) return 'Tripo rejected the key. Check it in Keys.';
-  if (status === 402 || code === 2010) return 'Not enough Tripo API credits for this.';
+  const msg = String(json?.message || json?.msg || json?.error || text || 'Request failed');
+  // Tripo answers "out of credits" with HTTP 403, so check the reason before blaming the key.
+  if (code === 2010 || /credit/i.test(msg)) return 'Your Tripo API credits are used up (or 0). API credits are separate from Tripo Studio credits; top them up in the Tripo developer console.';
+  if (status === 401 || code === 1001 || code === 1002) return 'Tripo rejected the key in both regions. Make sure you copied it from the Tripo developer platform (API keys page).';
   if (status === 429) return 'Tripo is busy or the rate limit was hit. Try again in a moment.';
   if (code === 2006) return 'That model expired on Tripo (they keep files for 7 days).';
-  return 'Tripo: ' + String(msg).slice(0, 300);
+  return `Tripo (${status}${code ? ', code ' + code : ''}): ` + msg.slice(0, 300);
 }
 
-async function call(path: string, init: { method?: string; body?: any; form?: FormData } = {}) {
+async function call(path: string, init: { method?: string; body?: any; form?: () => FormData } = {}) {
   const key = await getKey('tripo');
   if (!key) throw new ApiError('Add your Tripo API key in Keys first.');
-  const headers: Record<string, string> = { Authorization: 'Bearer ' + key };
-  if (init.body) headers['Content-Type'] = 'application/json';
-  const res = await fetch(BASE + path, {
-    method: init.method || 'GET',
-    headers,
-    body: init.form ? (init.form as any) : init.body ? JSON.stringify(init.body) : undefined,
-  });
-  const text = await res.text();
-  let json: any = null;
-  try { json = text ? JSON.parse(text) : null; } catch { /* not json */ }
-  if (!res.ok || (json && typeof json.code === 'number' && json.code !== 0)) {
-    throw new ApiError(explain(res.status, json, text), res.status);
+  if (preferred === null) preferred = (await AsyncStorage.getItem(REGION_KEY).catch(() => null)) || BASES[0];
+  const order = [preferred, ...BASES.filter((b) => b !== preferred)];
+  let last: ApiError | null = null;
+  for (const base of order) {
+    const headers: Record<string, string> = { Authorization: 'Bearer ' + key };
+    if (init.body) headers['Content-Type'] = 'application/json';
+    let res: Response;
+    try {
+      res = await fetch(base + path, {
+        method: init.method || 'GET',
+        headers,
+        body: init.form ? (init.form() as any) : init.body ? JSON.stringify(init.body) : undefined,
+      });
+    } catch {
+      throw new ApiError('Could not reach Tripo. Check your connection.');
+    }
+    const text = await res.text();
+    let json: any = null;
+    try { json = text ? JSON.parse(text) : null; } catch { /* not json */ }
+    const failed = !res.ok || (json && typeof json.code === 'number' && json.code !== 0);
+    if (!failed) {
+      if (base !== preferred) { preferred = base; AsyncStorage.setItem(REGION_KEY, base).catch(() => {}); }
+      return json?.data ?? json;
+    }
+    last = new ApiError(explain(res.status, json, text), res.status);
+    // Wrong region looks like a rejected key; anything else is a real answer.
+    if (res.status !== 401 && !(json?.code === 1001 || json?.code === 1002)) throw last;
   }
-  return json?.data ?? json;
+  throw last!;
 }
 
 async function upload(img: PreparedImage): Promise<string> {
-  const form = new FormData();
-  form.append('file', { uri: img.uri, name: 'reference.jpg', type: 'image/jpeg' } as any);
+  const form = () => {
+    const f = new FormData();
+    f.append('file', { uri: img.uri, name: 'reference.jpg', type: 'image/jpeg' } as any);
+    return f;
+  };
   const d = await call('/files', { method: 'POST', form });
   const token = d?.file_token;
   if (!token) throw new ApiError('Tripo did not accept the picture.');
@@ -62,10 +86,10 @@ function genFields(o: { quality: 'best' | 'fast'; texture: boolean; pbr: boolean
   };
 }
 
-function sourceInput(src: SourceRef) {
-  if (src.provider === 'tripo') return src.remoteId;
-  if (!src.modelUrl) throw new ApiError('This model has no downloadable file to send to Tripo.');
-  return src.modelUrl;
+// Texture and rig work on a finished Tripo task, not on a file from somewhere else.
+function sourceTask(src: SourceRef): string {
+  if (src.provider !== 'tripo') throw new ApiError('Tripo can only retexture or rig models that Tripo made. Use Meshy for this model, or generate it again with Tripo.');
+  return src.remoteId;
 }
 
 export async function create(input: CreateInput): Promise<string> {
@@ -97,15 +121,15 @@ export async function create(input: CreateInput): Promise<string> {
       const texture_prompt = input.image ? { image: await upload(input.image) } : { text: (input.prompt || '').slice(0, 1000) };
       return taskId(await call('/models/texture', {
         method: 'POST',
-        body: { input: sourceInput(input.source), texture_prompt, pbr: input.pbr, texture_quality: 'detailed' },
+        body: { original_model_task_id: sourceTask(input.source), texture_prompt, pbr: input.pbr, texture_quality: 'detailed' },
       }));
     }
     case 'rig':
       return taskId(await call('/animations/rig', {
         method: 'POST',
         body: {
-          input: sourceInput(input.source),
-          model: RIG_MODEL,
+          original_model_task_id: sourceTask(input.source),
+          model_version: RIG_VERSION,
           rig_type: input.rigType,
           ...(input.rigType === 'biped' ? { spec: 'mixamo' } : {}),
           out_format: 'glb',
@@ -117,7 +141,7 @@ export async function create(input: CreateInput): Promise<string> {
       }
       return taskId(await call('/animations/retarget', {
         method: 'POST',
-        body: { input: input.source.remoteId, animation: input.action.id, out_format: 'glb' },
+        body: { original_model_task_id: input.source.remoteId, animation: input.action.id, out_format: 'glb' },
       }));
   }
 }
